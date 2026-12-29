@@ -144,7 +144,23 @@
             box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
         }
 
-        /* 포인트 카드: 왼쪽 2026 포인트 / 오른쪽 남은 면제권 (50:50) */
+        /* 연도 + 와글러 (한 줄) */
+        .pick-row { display: flex; gap: 8px; }
+        .pick-row #cYear { flex: 0 0 112px; color: #1d4ed8; background-color: #eff6ff; border-color: #bfdbfe; font-weight: 800; }
+        .pick-row #cName { flex: 1; min-width: 0; }
+        .readonly-note {
+            margin-top: 10px;
+            padding: 9px 12px;
+            border-radius: 12px;
+            background: #f8fafc;
+            border: 1px dashed #cbd5e1;
+            font-size: 0.78rem;
+            color: #64748b;
+            word-break: keep-all;
+        }
+        .readonly .chip { cursor: default; }
+
+        /* 포인트 카드: 왼쪽 그해 포인트 / 오른쪽 남은 면제권 (50:50) */
         .point-card {
             display: flex;
             margin-top: 12px;
@@ -417,9 +433,16 @@
             .section.box { padding-left: 12px; padding-right: 12px; }
             .month-tabs { gap: 2px; padding: 3px; }
             .month-tab { padding: 9px 0; font-size: 0.78rem; letter-spacing: -0.02em; }
+            .month-tabs.many .month-tab { padding: 9px 11px; }
         }
+        /* 12달(2027~)은 한 줄에 다 안 들어가서 옆으로 밀어서 보기 */
+        .month-tabs.many { overflow-x: auto; scrollbar-width: none; }
+        .month-tabs.many::-webkit-scrollbar { display: none; }
+        .month-tabs.many .month-tab { flex: 0 0 auto; padding: 8px 12px; }
     </style>
     <script src="/js/common.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js" integrity="sha384-FwcSWLQVADltHPNUvAcFYVAWQOxfo21+ooyn1d4/w2k41CctUzs4Fn9o3nO11RE7" crossorigin="anonymous"></script>
+    <script src="/js/chulcheckData.js"></script>
 </head>
 <body>
 
@@ -429,19 +452,23 @@
         <span class="bubble b2"></span>
         <span class="bubble b3"></span>
         <a class="back-link" href="https://for-wagle.vercel.app/">← 메인으로</a><br>
-        <a class="list-link" href="/chulcheckList.html">📋 전체 현황</a>
+        <a class="list-link" id="listLink" href="/chulcheckList.html">📋 전체 현황</a>
         <span class="hero-icon">✅</span>
         <h1>출석체크</h1>
     </header>
 
     <main class="content">
         <div class="section-label">🙋 와글러</div>
-        <select id="cName" onchange="loadRecord()">
-            <option value="" disabled selected>명단 불러오는 중...</option>
-        </select>
+        <div class="pick-row">
+            <select id="cYear" aria-label="연도" onchange="changeYear(this.value)"></select>
+            <select id="cName" onchange="loadRecord()">
+                <option value="" disabled selected>명단 불러오는 중...</option>
+            </select>
+        </div>
 
         <div id="recordArea" style="display:none;">
             <div class="point-card" id="cPoint"></div>
+            <div class="readonly-note" id="cReadonly" style="display:none;">2027년부터는 와글 DB 기록이에요. 지금은 보기만 할 수 있어요.</div>
 
             <div class="section-label">📅 월 선택</div>
             <div class="month-tabs" id="monthTabs"></div>
@@ -455,7 +482,8 @@
 
 <script>
     const API_CHULCHECK = '/api/chulcheck';
-    const MONTHS = [7, 8, 9, 10, 11, 12];
+    let MONTHS = [7, 8, 9, 10, 11, 12]; // 불러온 기록의 달로 바뀜 (2026 노션 7~12월, 2027~ 1~12월)
+    let year = ChulData.initialYear();
     const SECTIONS = [
         { key: 'offline', label: '🏠 오프라인 프로 포인트' },
         { key: 'online', label: '💻 온라인 프로 포인트' },
@@ -465,11 +493,16 @@
 
     let record = null;   // 서버에서 받은 원본 (저장 성공 시 갱신)
     let draft = null;    // 화면에서 고치는 중인 값
-    let currentMonth = defaultMonth(); // 'ex'면 면제권 탭
-    const EXEMPTION_FROM_LABEL = { point: '2026 포인트 면제권', received: '받았어요 면제권' };
+    let currentMonth = null; // 'ex'면 면제권 탭. 기록을 받은 뒤 그해 달 목록으로 정함
+    const exemptionLabel = (from) => from === 'point' ? `${year} 포인트 면제권` : '받았어요 면제권';
+    const readonly = () => !!record?.readonly;
 
+    // 올해면 이번 달, 앞으로 올 해면 첫 달, 지난 해면 마지막 달
     function defaultMonth() {
-        const m = new Date().getMonth() + 1;
+        const now = new Date();
+        if (now.getFullYear() < year) return MONTHS[0];
+        if (now.getFullYear() > year) return MONTHS[MONTHS.length - 1];
+        const m = now.getMonth() + 1;
         return Math.min(Math.max(m, MONTHS[0]), MONTHS[MONTHS.length - 1]);
     }
 
@@ -487,9 +520,7 @@
     async function loadNames() {
         const select = document.getElementById('cName');
         try {
-            const response = await fetch(API_CHULCHECK);
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.error || '명단 불러오기 실패');
+            const data = await ChulData.names(year);
 
             select.innerHTML = '<option value="" disabled selected>이름을 선택하세요</option>' +
                 data.names.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
@@ -519,11 +550,13 @@
         document.getElementById('recordArea').style.display = 'none';
         setStatus('기록 불러오는 중...');
         try {
-            const response = await fetch(`${API_CHULCHECK}?${new URLSearchParams({ name })}`);
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.error || '불러오기 실패');
+            const data = await ChulData.record(year, name);
 
             record = data;
+            MONTHS = Object.keys(data.months).map(Number).sort((a, b) => a - b);
+            if (currentMonth == null || (currentMonth !== 'ex' && !MONTHS.includes(currentMonth))) currentMonth = defaultMonth();
+            document.getElementById('cReadonly').style.display = data.readonly ? '' : 'none';
+            document.getElementById('recordArea').classList.toggle('readonly', !!data.readonly);
             draft = structuredClone(data.months);
             renderPoint(data.point);
             document.getElementById('recordArea').style.display = '';
@@ -538,7 +571,7 @@
         document.getElementById('cPoint').innerHTML = point == null ? '' : `
             <div class="stat">
                 <span class="icon">🏅</span>
-                <span><span class="label">2026 포인트</span><span class="value">${Number(point).toLocaleString()}<small>점</small></span></span>
+                <span><span class="label">${year} 포인트</span><span class="value">${Number(point).toLocaleString()}<small>점</small></span></span>
             </div>
             <button class="stat ex-stat" onclick="selectMonth('ex')">
                 <span class="icon">🎫</span>
@@ -562,6 +595,10 @@
             MONTHS.map(m => `
             <button class="month-tab${m === currentMonth ? ' active' : ''}${isDirty(m) ? ' dirty' : ''}"
                     onclick="selectMonth(${m})">${m}월</button>`).join('');
+        const tabs = document.getElementById('monthTabs');
+        tabs.classList.toggle('many', MONTHS.length > 6);
+        const activeTab = tabs.querySelector('.active');
+        if (activeTab && tabs.scrollWidth > tabs.clientWidth) tabs.scrollLeft = activeTab.offsetLeft - (tabs.clientWidth - activeTab.offsetWidth) / 2;
 
         const saveBtn = document.getElementById('cSaveBtn');
         if (currentMonth === 'ex') {
@@ -569,7 +606,7 @@
             saveBtn.style.display = 'none';
             return;
         }
-        saveBtn.style.display = '';
+        saveBtn.style.display = readonly() ? 'none' : '';
 
         const month = draft[currentMonth];
         const renderSection = ({ key, label }) => {
@@ -648,8 +685,8 @@
             ? owned.map((t, i) => `
                 <div class="ticket">
                     <span class="icon">🎫</span>
-                    <span class="text"><span class="title">${escapeHtml(t.name)}</span><span class="from">${EXEMPTION_FROM_LABEL[t.from]}</span></span>
-                    <button class="ticket-use" onclick="useExemption(${i}, this)">사용</button>
+                    <span class="text"><span class="title">${escapeHtml(t.name)}</span><span class="from">${exemptionLabel(t.from)}</span></span>
+                    ${readonly() ? '' : `<button class="ticket-use" onclick="useExemption(${i}, this)">사용</button>`}
                 </div>`).join('')
             : '<span class="empty">사용할 수 있는 면제권이 없어요</span>';
         return `
@@ -694,6 +731,7 @@
     }
 
     function toggleOption(key, i) {
+        if (readonly()) return;
         const sec = draft[currentMonth][key];
         const opt = sec.options[i];
         sec.selected = sec.selected.includes(opt)
@@ -703,6 +741,7 @@
     }
 
     function toggleChongdae(i) {
+        if (readonly()) return;
         const arr = draft[currentMonth].chongdae;
         arr[i] = !arr[i];
         render();
@@ -757,6 +796,28 @@
         if (draft && MONTHS.some(isDirty)) e.preventDefault();
     });
 
+    // ---------- 연도 ----------
+    function changeYear(v) {
+        if (draft && MONTHS.some(isDirty) && !confirm('저장하지 않은 변경사항이 있어요. 다른 연도로 바꿀까요?')) {
+            document.getElementById('cYear').value = year;
+            return;
+        }
+        year = Number(v);
+        ChulData.rememberYear(year);
+        record = null;
+        draft = null;
+        currentMonth = null; // 그해 달 목록을 받은 뒤 정함
+        document.getElementById('recordArea').style.display = 'none';
+        setStatus('');
+        setupYear();
+        loadNames();
+    }
+    function setupYear() {
+        ChulData.fillYearSelect(document.getElementById('cYear'), year);
+        document.getElementById('listLink').href = `/chulcheckList.html?year=${year}`;
+    }
+
+    setupYear();
     loadNames();
 </script>
 

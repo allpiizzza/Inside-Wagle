@@ -110,6 +110,28 @@
         .summary .value { font-size: 1.25rem; font-weight: 800; color: #1e293b; }
         .summary .value small { font-size: 0.75rem; font-weight: 700; color: #64748b; margin-left: 2px; }
 
+        /* 연도 선택 (2026 노션 / 2027~ DB) */
+        .year-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+        .year-select {
+            padding: 9px 34px 9px 14px;
+            border: 1px solid #bfdbfe;
+            border-radius: 12px;
+            background: #eff6ff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%232563eb' stroke-width='2' fill='none'/%3E%3C/svg%3E") no-repeat right 12px center;
+            appearance: none;
+            -webkit-appearance: none;
+            font-size: 0.9rem;
+            font-weight: 800;
+            color: #1d4ed8;
+            cursor: pointer;
+        }
+        .year-note { font-size: 0.74rem; color: #94a3b8; text-align: right; word-break: keep-all; }
+
         /* 월 탭 + 정렬 */
         .toolbar {
             display: flex;
@@ -306,6 +328,8 @@
         }
     </style>
     <script src="/js/common.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js" integrity="sha384-FwcSWLQVADltHPNUvAcFYVAWQOxfo21+ooyn1d4/w2k41CctUzs4Fn9o3nO11RE7" crossorigin="anonymous"></script>
+    <script src="/js/chulcheckData.js"></script>
 </head>
 <body>
 
@@ -320,6 +344,10 @@
     </header>
 
     <main class="content">
+        <div class="year-row">
+            <select class="year-select" id="year" aria-label="연도" onchange="changeYear(this.value)"></select>
+            <span class="year-note" id="yearNote"></span>
+        </div>
         <div class="summary" id="summary"></div>
         <div class="toolbar">
             <div class="month-tabs" id="monthTabs"></div>
@@ -347,6 +375,7 @@
 
     let data = null;
     let currentMonth = 'all';
+    let year = ChulData.initialYear();
     const openNames = new Set();
 
     function escapeHtml(s) {
@@ -355,19 +384,35 @@
 
     async function load() {
         const status = document.getElementById('status');
+        ChulData.fillYearSelect(document.getElementById('year'), year);
+        document.getElementById('yearNote').innerText = ChulData.isDb(year) ? '와글 DB 기록 (보기 전용)' : '노션 출석체크 기록';
+        const loadingYear = year;
+        data = null;
+        currentMonth = 'all';
+        document.getElementById('list').innerHTML = '';
+        document.getElementById('summary').innerHTML = '';
+        document.getElementById('monthTabs').innerHTML = '';
+        status.className = 'status-msg';
+        status.innerText = '현황 불러오는 중...';
         try {
-            const response = await fetch(`${API_CHULCHECK}?list=1`);
-            const json = await response.json();
-            if (!response.ok) throw new Error(json.error || '불러오기 실패');
+            const json = await ChulData.list(loadingYear);
+            if (loadingYear !== year) return; // 그새 다른 연도를 골랐음
             data = json;
-            const m = new Date().getMonth() + 1;
-            if (data.months.includes(m)) currentMonth = m;
-            status.innerText = '';
+            const now = new Date();
+            const m = now.getMonth() + 1;
+            if (now.getFullYear() === year && data.months.includes(m)) currentMonth = m;
+            status.innerText = data.rows.length ? '' : '아직 기록이 없어요';
             render();
         } catch (err) {
             status.className = 'status-msg error';
             status.innerText = err.message;
         }
+    }
+
+    function changeYear(v) {
+        year = Number(v);
+        ChulData.rememberYear(year);
+        load();
     }
 
     // 선택한 달(또는 전체)의 항목별 태그 목록. 전체일 땐 "8월 책밥1"처럼 달을 붙여서
@@ -407,7 +452,7 @@
             return 0; // 이름순은 서버에서 이미 정렬돼 옴
         });
 
-        const monthLabel = currentMonth === 'all' ? '7~12월' : `${currentMonth}월`;
+        const monthLabel = currentMonth === 'all' ? ChulData.monthRange(data.months) : `${currentMonth}월`;
         const penaltyTotal = rows.reduce((s, r) => s + r.counts.penalty, 0);
         const penaltyPeople = rows.filter(r => r.counts.penalty).length;
         document.getElementById('summary').innerHTML = `
@@ -461,7 +506,7 @@
         return `
             <div class="detail">
                 ${groups}
-                <a class="go" href="/chulcheck.html?name=${encodeURIComponent(row.name)}">✏️ ${escapeHtml(row.name)} 기록 수정하러 가기 →</a>
+                <a class="go" href="/chulcheck.html?name=${encodeURIComponent(row.name)}&year=${year}">${ChulData.isDb(year) ? '👀' : '✏️'} ${escapeHtml(row.name)} 기록 ${ChulData.isDb(year) ? '자세히 보기' : '수정하러 가기'} →</a>
             </div>`;
     }
 
