@@ -385,7 +385,7 @@
     async function load() {
         const status = document.getElementById('status');
         ChulData.fillYearSelect(document.getElementById('year'), year);
-        document.getElementById('yearNote').innerText = ChulData.isDb(year) ? '와글 DB 기록 (보기 전용)' : '노션 출석체크 기록';
+        document.getElementById('yearNote').innerText = ChulData.isDb(year) ? '와글 DB 기록' : '노션 출석체크 기록';
         const loadingYear = year;
         data = null;
         currentMonth = 'all';
@@ -506,7 +506,7 @@
         return `
             <div class="detail">
                 ${groups}
-                <a class="go" href="/chulcheck.html?name=${encodeURIComponent(row.name)}&year=${year}">${ChulData.isDb(year) ? '👀' : '✏️'} ${escapeHtml(row.name)} 기록 ${ChulData.isDb(year) ? '자세히 보기' : '수정하러 가기'} →</a>
+                <a class="go" href="/chulcheck.html?name=${encodeURIComponent(row.name)}&year=${year}">✏️ ${escapeHtml(row.name)} 기록 수정하러 가기 →</a>
             </div>`;
     }
 

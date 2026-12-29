@@ -705,13 +705,7 @@
         btn.innerText = '사용 중...';
         setStatus('');
         try {
-            const response = await fetch(API_CHULCHECK, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ action: 'useExemption', name: record.name, ticket: ticket.name, from: ticket.from }),
-            });
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.error || '사용 실패');
+            const data = await ChulData.useExemption(year, record.name, ticket.name, ticket.from);
 
             Wagle.saved.save('', record.name);
             record.exemptions = data.exemptions;
@@ -759,10 +753,7 @@
         setStatus('');
 
         try {
-            const response = await fetch(API_CHULCHECK, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
+            const data = await ChulData.save(year, {
                     name,
                     month: m,
                     offline: month.offline?.selected,
@@ -770,10 +761,7 @@
                     activity: month.activity?.selected,
                     penalty: month.penalty?.selected,
                     chongdae: month.chongdae,
-                }),
             });
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.error || '저장 실패');
 
             Wagle.saved.save('', name);
 
